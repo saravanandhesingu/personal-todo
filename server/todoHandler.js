@@ -3,9 +3,10 @@ import {
   clearCompletedTodos,
   deleteTodo,
   getTodos,
-  resetTodos,
+  rolloverTodosForDate,
   updateTodo,
 } from './todoStore.js';
+import { isValidDateKey } from '../src/utils/dateUtils.js';
 
 function sendJson(res, statusCode, payload) {
   res.statusCode = statusCode;
@@ -56,24 +57,30 @@ export async function handleTodoApiRequest(req, res) {
       const body = await readJsonBody(req);
       const title = typeof body.title === 'string' ? body.title.trim() : '';
       if (!title) {
-        sendJson(res, 400, { error: 'Task title is required.' });
+        sendJson(res, 400, { error: 'Task heading is required.' });
         return true;
       }
+      const description = typeof body.description === 'string' ? body.description.trim() : '';
       const category = typeof body.category === 'string' ? body.category : 'Work';
       const priority = typeof body.priority === 'string' ? body.priority : 'Medium';
-      const todo = await addTodo({ title, category, priority });
+      const rawStartDate = body.startDate ?? body.dueDate;
+      const startDate = isValidDateKey(rawStartDate) ? rawStartDate : undefined;
+      const pinned = Boolean(body.pinned);
+      const todo = await addTodo({ title, description, category, priority, startDate, pinned });
       sendJson(res, 201, { todo });
+      return true;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/todos/rollover') {
+      const body = await readJsonBody(req);
+      const fromDate = isValidDateKey(body.fromDate) ? body.fromDate : undefined;
+      const result = await rolloverTodosForDate(fromDate);
+      sendJson(res, 200, result);
       return true;
     }
 
     if (req.method === 'POST' && pathname === '/api/todos/clear-completed') {
       const todos = await clearCompletedTodos();
-      sendJson(res, 200, { todos });
-      return true;
-    }
-
-    if (req.method === 'POST' && pathname === '/api/todos/reset') {
-      const todos = await resetTodos();
       sendJson(res, 200, { todos });
       return true;
     }
@@ -88,30 +95,56 @@ export async function handleTodoApiRequest(req, res) {
         if (typeof body.completed === 'boolean') {
           patch.completed = body.completed;
         }
+        if (typeof body.pinned === 'boolean') {
+          patch.pinned = body.pinned;
+        }
+        if (isValidDateKey(body.completedDate)) {
+          patch.completedDate = body.completedDate;
+        }
+        if (typeof body.rolloverToNextDay === 'boolean') {
+          patch.rolloverToNextDay = body.rolloverToNextDay;
+        }
+        const rawStartDate = body.startDate ?? body.dueDate;
+        if (isValidDateKey(rawStartDate)) {
+          patch.startDate = rawStartDate;
+        }
         if (typeof body.title === 'string') {
           const trimmed = body.title.trim();
           if (!trimmed) {
-            sendJson(res, 400, { error: 'Task title cannot be empty.' });
+            sendJson(res, 400, { error: 'Task heading cannot be empty.' });
             return true;
           }
           patch.title = trimmed;
         }
-        const todo = await updateTodo(id, patch);
-        if (!todo) {
+        if (typeof body.description === 'string') {
+          patch.description = body.description.trim();
+        }
+        if (Array.isArray(body.subtasks)) {
+          patch.subtasks = body.subtasks;
+        }
+        if (typeof body.linkTaskId === 'string') {
+          patch.linkTaskId = body.linkTaskId;
+        }
+        if (typeof body.unlinkTaskId === 'string') {
+          patch.unlinkTaskId = body.unlinkTaskId;
+        }
+
+        const result = await updateTodo(id, patch);
+        if (!result) {
           sendJson(res, 404, { error: 'Task not found.' });
           return true;
         }
-        sendJson(res, 200, { todo });
+        sendJson(res, 200, result);
         return true;
       }
 
       if (req.method === 'DELETE') {
-        const removed = await deleteTodo(id);
-        if (!removed) {
+        const todos = await deleteTodo(id);
+        if (!todos) {
           sendJson(res, 404, { error: 'Task not found.' });
           return true;
         }
-        sendJson(res, 200, { deletedId: id });
+        sendJson(res, 200, { deletedId: id, todos });
         return true;
       }
     }
