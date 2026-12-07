@@ -98,7 +98,21 @@ export default function DateBar({
             Pending: <strong>{pendingOnDateCount}</strong>
             {' • '}
             Rolled over to {formatShortDate(tomorrowKey)}:{' '}
-            <strong>{rolledToTomorrowCount}</strong>
+            {rolledToTomorrowCount > 0 ? (
+              <button
+                type="button"
+                className="link-inline-btn"
+                onClick={() => {
+                  onToggleAllDates(false);
+                  onSelectDate(tomorrowKey);
+                }}
+                title={`View tasks rolled over to ${formatShortDate(tomorrowKey)}`}
+              >
+                <strong>{rolledToTomorrowCount}</strong> (View)
+              </button>
+            ) : (
+              <strong>{rolledToTomorrowCount}</strong>
+            )}
           </p>
 
           <button

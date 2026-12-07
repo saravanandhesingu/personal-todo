@@ -1,46 +1,75 @@
 import CategoryPills from './CategoryPills.jsx';
-import { CATEGORIES } from '../data/initialTasks.js';
 
-const STATUS_TABS = ['all', 'active', 'completed'];
-const FILTER_CATEGORIES = ['All', ...CATEGORIES];
+const STATUS_TABS = [
+  { value: 'all', label: 'All' },
+  { value: 'active', label: 'Active' },
+  { value: 'in_progress', label: 'In Progress' },
+  { value: 'completed', label: 'Completed' },
+];
+const SORT_OPTIONS = [
+  { value: 'manual', label: 'Manual' },
+  { value: 'priority', label: 'Priority' },
+  { value: 'newest', label: 'Newest' },
+  { value: 'id', label: 'ID' },
+];
 
 export default function FilterBar({
+  categories,
   statusFilter,
   onStatusChange,
   categoryFilter,
   onCategoryChange,
+  sortBy,
+  onSortChange,
   searchQuery,
   onSearchChange,
+  searchInputRef,
   hasCompleted,
   onClearCompleted,
 }) {
+  const filterCategories = ['All', ...categories];
+
   return (
     <div className="filter-section">
       <div className="filter-bar">
         <div className="filter-tabs" role="tablist" aria-label="Filter tasks by status">
           {STATUS_TABS.map((tab) => (
             <button
-              key={tab}
+              key={tab.value}
               type="button"
               role="tab"
-              aria-selected={statusFilter === tab}
-              className={`tab-btn ${statusFilter === tab ? 'active' : ''}`}
-              onClick={() => onStatusChange(tab)}
+              aria-selected={statusFilter === tab.value}
+              className={`tab-btn ${statusFilter === tab.value ? 'active' : ''}`}
+              onClick={() => onStatusChange(tab.value)}
             >
-              {tab[0].toUpperCase() + tab.slice(1)}
+              {tab.label}
             </button>
           ))}
         </div>
 
         <div className="filter-controls">
           <input
+            ref={searchInputRef}
             type="search"
             className="input"
-            placeholder="Search tasks..."
+            placeholder="Search tasks or #ID..."
             value={searchQuery}
             onChange={(event) => onSearchChange(event.target.value)}
             aria-label="Search tasks"
           />
+
+          <select
+            className="select"
+            value={sortBy}
+            onChange={(event) => onSortChange(event.target.value)}
+            aria-label="Sort tasks"
+          >
+            {SORT_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                Sort: {opt.label}
+              </option>
+            ))}
+          </select>
 
           {hasCompleted && (
             <button
@@ -56,7 +85,7 @@ export default function FilterBar({
 
       <CategoryPills
         label="Filter"
-        options={FILTER_CATEGORIES}
+        options={filterCategories}
         value={categoryFilter}
         onChange={onCategoryChange}
         ariaLabel="Filter by category"

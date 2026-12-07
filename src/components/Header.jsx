@@ -1,4 +1,14 @@
-export default function Header({ theme, onToggleTheme, stickyMode, onToggleStickyMode }) {
+export default function Header({
+  theme,
+  onToggleTheme,
+  stickyMode,
+  onToggleStickyMode,
+  remindersEnabled,
+  onToggleReminders,
+  onOpenInsights,
+  onOpenBackup,
+  onOpenShortcuts,
+}) {
   return (
     <header className="card header">
       <div className="brand">
@@ -29,9 +39,24 @@ export default function Header({ theme, onToggleTheme, stickyMode, onToggleStick
       </div>
 
       <div className="header-actions">
+        <button type="button" className="btn btn-compact" onClick={onOpenInsights}>
+          Insights
+        </button>
+        <button type="button" className="btn btn-compact" onClick={onOpenBackup}>
+          Categories & Backup
+        </button>
         <button
           type="button"
-          className={`btn ${stickyMode ? 'btn-primary' : ''}`}
+          className={`btn btn-compact ${remindersEnabled ? 'btn-primary' : ''}`}
+          onClick={onToggleReminders}
+          aria-pressed={remindersEnabled}
+          title="Toggle browser reminders for due times"
+        >
+          {remindersEnabled ? 'Alerts On' : 'Alerts'}
+        </button>
+        <button
+          type="button"
+          className={`btn btn-compact ${stickyMode ? 'btn-primary' : ''}`}
           onClick={onToggleStickyMode}
           aria-pressed={stickyMode}
         >
@@ -39,11 +64,20 @@ export default function Header({ theme, onToggleTheme, stickyMode, onToggleStick
         </button>
         <button
           type="button"
-          className="btn"
+          className="btn btn-compact"
           onClick={onToggleTheme}
           aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
         >
           {theme === 'light' ? 'Dark Mode' : 'Light Mode'}
+        </button>
+        <button
+          type="button"
+          className="btn btn-compact"
+          onClick={onOpenShortcuts}
+          aria-label="Keyboard shortcuts"
+          title="Keyboard shortcuts (?)"
+        >
+          ?
         </button>
       </div>
     </header>

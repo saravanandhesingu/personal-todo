@@ -1,16 +1,46 @@
 import { useState } from 'react';
 import FireworksBurst from './FireworksBurst.jsx';
 import SubtaskItem from './SubtaskItem.jsx';
+import { STICKY_COLORS } from '../data/initialTasks.js';
 import { useCelebrationBurst } from '../hooks/useCelebrationBurst.js';
-import { formatShortDate } from '../utils/dateUtils.js';
+import { formatDuration, formatShortDate } from '../utils/dateUtils.js';
+
+const LINK_TYPE_OPTIONS = [
+  { value: 'related', label: 'Related to' },
+  { value: 'blocks', label: 'Blocks' },
+  { value: 'blocked_by', label: 'Blocked by' },
+];
+
+const RECURRENCE_LABELS = {
+  daily: 'Daily',
+  weekdays: 'Weekdays',
+  weekly: 'Weekly',
+  monthly: 'Monthly',
+};
+
+function getLinkPrefix(type) {
+  if (type === 'blocks') return 'Blocks';
+  if (type === 'blocked_by') return 'Blocked by';
+  return '↔';
+}
 
 export default function TaskItem({
   task,
   allTasks,
   stickyMode = false,
+  canReorder = false,
+  isDragging = false,
+  isTimerRunning = false,
+  activeTimerElapsed = 0,
   isHighlighted = false,
+  onDragStart,
+  onDragEnd,
+  onDropOnItem,
   onToggle,
+  onSetStatus,
   onTogglePin,
+  onToggleTimer,
+  onChangeNoteColor,
   onUpdateTask,
   onUpdateSubtasks,
   onLinkTask,
@@ -25,9 +55,9 @@ export default function TaskItem({
   const [showConnections, setShowConnections] = useState(false);
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
   const [selectedLinkId, setSelectedLinkId] = useState('');
+  const [selectedLinkType, setSelectedLinkType] = useState('related');
 
   const subtasks = task.subtasks || [];
-  const linkedTaskIds = task.linkedTaskIds || [];
   const completedSubtasks = subtasks.filter((sub) => sub.completed).length;
   const subtaskPercent =
     subtasks.length === 0
@@ -41,12 +71,26 @@ export default function TaskItem({
   const { burstKey, isCelebrating } = useCelebrationBurst(isFullyDone);
 
   const taskLookup = new Map(allTasks.map((item) => [item.id, item]));
-  const linkedTasks = linkedTaskIds
-    .map((id) => taskLookup.get(id))
-    .filter(Boolean);
+  const rawLinks =
+    Array.isArray(task.links) && task.links.length > 0
+      ? task.links
+      : (task.linkedTaskIds || []).map((targetId) => ({ targetId, type: 'related' }));
+  const linkedEntries = rawLinks
+    .map((entry) => ({
+      type: entry.type || 'related',
+      task: taskLookup.get(entry.targetId),
+    }))
+    .filter((entry) => Boolean(entry.task));
+
+  const linkedIdSet = new Set(linkedEntries.map((entry) => entry.task.id));
   const availableToLink = allTasks.filter(
-    (item) => item.id !== task.id && !linkedTaskIds.includes(item.id)
+    (item) => item.id !== task.id && !linkedIdSet.has(item.id)
   );
+  const openBlockers = linkedEntries.filter(
+    (entry) => entry.type === 'blocked_by' && !entry.task.completed
+  );
+
+  const totalLoggedSeconds = (task.timeSpentSeconds || 0) + activeTimerElapsed;
 
   const commitEdit = () => {
     const trimmedTitle = draftTitle.trim();
@@ -85,6 +129,19 @@ export default function TaskItem({
     }
   };
 
+  const handleMainCheckboxToggle = () => {
+    if (!task.completed && openBlockers.length > 0) {
+      const blockerNames = openBlockers
+        .map((entry) => `#${entry.task.taskNumber || entry.task.id} ${entry.task.title}`)
+        .join(', ');
+      const confirmed = window.confirm(
+        `This task is blocked by: ${blockerNames}. Mark it complete anyway?`
+      );
+      if (!confirmed) return;
+    }
+    onToggle(task.id);
+  };
+
   const handleAddSubtask = (event) => {
     event.preventDefault();
     const trimmed = newSubtaskTitle.trim();
@@ -116,36 +173,68 @@ export default function TaskItem({
   const handleConnectTask = () => {
     const targetId = selectedLinkId || availableToLink[0]?.id;
     if (!targetId) return;
-    onLinkTask(task.id, targetId);
+    onLinkTask(task.id, targetId, selectedLinkType);
     setSelectedLinkId('');
   };
 
   const priorityClass = `badge badge-${task.priority.toLowerCase()}`;
-  const categoryTone = `note-tone-${task.category.toLowerCase()}`;
+  const activeTone =
+    task.noteColor && task.noteColor !== 'auto'
+      ? `note-color-${task.noteColor}`
+      : `note-tone-${task.category.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
+
+  const taskStatus = task.completed
+    ? 'completed'
+    : task.status === 'in_progress'
+      ? 'in_progress'
+      : 'todo';
+  const isInProgress = taskStatus === 'in_progress';
+
   const itemClasses = [
     'task-item',
-    stickyMode ? `sticky-note ${categoryTone}` : '',
+    stickyMode ? `sticky-note ${activeTone}` : '',
     task.pinned ? 'pinned' : '',
     isFullyDone ? 'completed' : '',
     isPartiallyDone ? 'partial' : '',
+    isInProgress && !isPartiallyDone ? 'in-progress' : '',
     isHighlighted ? 'highlighted' : '',
     isCelebrating ? 'celebrating' : '',
+    isDragging ? 'dragging' : '',
   ]
     .filter(Boolean)
     .join(' ');
 
-  const connectionsCount = subtasks.length + linkedTasks.length;
+  const connectionsCount = subtasks.length + linkedEntries.length;
 
   return (
-    <li id={`task-card-${task.id}`} className={itemClasses}>
+    <li
+      id={`task-card-${task.id}`}
+      className={itemClasses}
+      draggable={canReorder && !isEditing}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      onDragOver={(event) => {
+        if (canReorder) event.preventDefault();
+      }}
+      onDrop={(event) => {
+        if (!canReorder) return;
+        event.preventDefault();
+        onDropOnItem();
+      }}
+    >
       {isCelebrating && <FireworksBurst key={burstKey} />}
       <div className="task-card-body">
         <div className="task-main">
+          {canReorder && (
+            <span className="drag-handle" title="Drag to reorder" aria-hidden="true">
+              ⋮⋮
+            </span>
+          )}
           <input
             type="checkbox"
             className="checkbox"
             checked={task.completed}
-            onChange={() => onToggle(task.id)}
+            onChange={handleMainCheckboxToggle}
             aria-label={`Mark "${task.title}" as ${task.completed ? 'incomplete' : 'complete'}`}
           />
 
@@ -181,8 +270,16 @@ export default function TaskItem({
                   {isFullyDone && (
                     <span className="badge badge-done">✓ Done</span>
                   )}
+                  {isInProgress && (
+                    <span className="badge badge-progress">In Progress</span>
+                  )}
                   {isPartiallyDone && (
                     <span className="badge badge-partial">Partially Done</span>
+                  )}
+                  {openBlockers.length > 0 && !task.completed && (
+                    <span className="badge badge-high">
+                      Blocked ({openBlockers.length})
+                    </span>
                   )}
                   {task.pinned && (
                     <span className="badge badge-pinned">Pinned</span>
@@ -202,6 +299,21 @@ export default function TaskItem({
                   Start Date: {formatShortDate(task.startDate)}
                 </span>
               )}
+              {task.reminderTime && (
+                <span className="badge badge-date">
+                  ⏰ {task.reminderTime}
+                </span>
+              )}
+              {task.recurrence && task.recurrence !== 'none' && (
+                <span className="badge badge-category">
+                  ↻ {RECURRENCE_LABELS[task.recurrence] || task.recurrence}
+                </span>
+              )}
+              {totalLoggedSeconds > 0 && (
+                <span className="badge badge-date">
+                  ⏱ {formatDuration(totalLoggedSeconds)}
+                </span>
+              )}
               {task.completed && task.completedDate && (
                 <span className="badge badge-low">
                   Completed: {formatShortDate(task.completedDate)}
@@ -217,9 +329,9 @@ export default function TaskItem({
                   Subtasks: {completedSubtasks}/{subtasks.length} ({subtaskPercent}%)
                 </span>
               )}
-              {linkedTasks.length > 0 && (
+              {linkedEntries.length > 0 && (
                 <span className="badge badge-links">
-                  Linked: {linkedTasks.length}
+                  Linked: {linkedEntries.length}
                 </span>
               )}
             </div>
@@ -246,6 +358,44 @@ export default function TaskItem({
             </>
           ) : (
             <>
+              {!task.completed && taskStatus === 'todo' && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-start-task"
+                  onClick={() => onSetStatus(task.id, 'in_progress')}
+                >
+                  Start Task
+                </button>
+              )}
+              {!task.completed && taskStatus === 'in_progress' && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => onSetStatus(task.id, 'todo')}
+                  title="Move back to To Do"
+                >
+                  Pause
+                </button>
+              )}
+              {!task.completed && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-complete-task"
+                  onClick={handleMainCheckboxToggle}
+                >
+                  ✓ Complete Task
+                </button>
+              )}
+              {!task.completed && (
+                <button
+                  type="button"
+                  className={`btn btn-ghost ${isTimerRunning ? 'active-pill-btn' : ''}`}
+                  onClick={() => onToggleTimer(task.id)}
+                  aria-pressed={isTimerRunning}
+                >
+                  {isTimerRunning ? `⏸ ${formatDuration(activeTimerElapsed)}` : '▶ Focus'}
+                </button>
+              )}
               <button
                 type="button"
                 className={`btn btn-ghost ${showConnections ? 'active-pill-btn' : ''}`}
@@ -296,7 +446,22 @@ export default function TaskItem({
         </div>
       </div>
 
-      {(subtasks.length > 0 || linkedTasks.length > 0 || showConnections) && (
+      {stickyMode && (
+        <div className="sticky-color-row" aria-label="Sticky note color">
+          {STICKY_COLORS.map((colorName) => (
+            <button
+              key={colorName}
+              type="button"
+              className={`color-dot color-dot-${colorName} ${(task.noteColor || 'auto') === colorName ? 'active' : ''}`}
+              onClick={() => onChangeNoteColor(task.id, colorName)}
+              aria-label={`Set sticky color ${colorName}`}
+              title={`Color: ${colorName}`}
+            />
+          ))}
+        </div>
+      )}
+
+      {(subtasks.length > 0 || linkedEntries.length > 0 || showConnections) && (
         <div className="task-connections">
           {subtasks.length > 0 && (
             <div className={`subtask-progress-wrap ${allSubtasksDone ? 'complete' : ''}`}>
@@ -311,7 +476,7 @@ export default function TaskItem({
                     <button
                       type="button"
                       className="btn-complete-parent"
-                      onClick={() => onToggle(task.id)}
+                      onClick={handleMainCheckboxToggle}
                     >
                       Complete Main Task
                     </button>
@@ -348,14 +513,14 @@ export default function TaskItem({
             </ul>
           )}
 
-          {linkedTasks.length > 0 && (
+          {linkedEntries.length > 0 && (
             <div className="linked-tasks-row">
               <span className="connections-label">Linked:</span>
               <div className="linked-chips">
-                {linkedTasks.map((linked) => (
+                {linkedEntries.map(({ type, task: linked }) => (
                   <span
-                    key={linked.id}
-                    className={`linked-chip ${linked.completed ? 'completed' : ''}`}
+                    key={`${type}-${linked.id}`}
+                    className={`linked-chip ${linked.completed ? 'completed' : ''} ${type === 'blocked_by' && !linked.completed ? 'blocked-chip' : ''}`}
                   >
                     <button
                       type="button"
@@ -363,7 +528,7 @@ export default function TaskItem({
                       onClick={() => onJumpToTask(linked.id)}
                       title={`Jump to "${linked.title}" (${formatShortDate(linked.startDate)})`}
                     >
-                      <span aria-hidden="true">↔</span>
+                      <span aria-hidden="true">{getLinkPrefix(type)}</span>
                       <span>
                         {linked.taskNumber ? `#${linked.taskNumber} · ` : ''}
                         {linked.title}
@@ -401,6 +566,18 @@ export default function TaskItem({
 
               {availableToLink.length > 0 && (
                 <div className="link-picker-row">
+                  <select
+                    className="select link-type-select"
+                    value={selectedLinkType}
+                    onChange={(event) => setSelectedLinkType(event.target.value)}
+                    aria-label="Link type"
+                  >
+                    {LINK_TYPE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
                   <select
                     className="select link-select"
                     value={selectedLinkId || availableToLink[0]?.id || ''}

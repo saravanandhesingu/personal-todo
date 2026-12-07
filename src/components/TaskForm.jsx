@@ -1,18 +1,31 @@
 import { useEffect, useState } from 'react';
 import CategoryPills from './CategoryPills.jsx';
 import DatePicker from './DatePicker.jsx';
-import { CATEGORIES, PRIORITIES } from '../data/initialTasks.js';
+import { PRIORITIES, RECURRENCE_OPTIONS } from '../data/initialTasks.js';
 
-export default function TaskForm({ selectedDate, onAddTask }) {
+export default function TaskForm({
+  selectedDate,
+  categories,
+  titleInputRef,
+  onAddTask,
+}) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [category, setCategory] = useState(CATEGORIES[0]);
+  const [category, setCategory] = useState(categories[0] || 'Work');
   const [priority, setPriority] = useState('Medium');
   const [startDate, setStartDate] = useState(selectedDate);
+  const [recurrence, setRecurrence] = useState('none');
+  const [reminderTime, setReminderTime] = useState('');
 
   useEffect(() => {
     setStartDate(selectedDate);
   }, [selectedDate]);
+
+  useEffect(() => {
+    if (categories.length > 0 && !categories.includes(category)) {
+      setCategory(categories[0]);
+    }
+  }, [categories, category]);
 
   const handleSubmit = (event) => {
     event.preventDefault();
@@ -25,9 +38,13 @@ export default function TaskForm({ selectedDate, onAddTask }) {
       category,
       priority,
       startDate,
+      recurrence,
+      reminderTime: reminderTime || null,
     });
     setTitle('');
     setDescription('');
+    setRecurrence('none');
+    setReminderTime('');
   };
 
   return (
@@ -40,6 +57,7 @@ export default function TaskForm({ selectedDate, onAddTask }) {
       <div className="task-form-body">
         <div className="task-form-fields">
           <input
+            ref={titleInputRef}
             type="text"
             className="input task-title-input"
             placeholder="Task heading..."
@@ -59,18 +77,31 @@ export default function TaskForm({ selectedDate, onAddTask }) {
         </div>
 
         <div className="task-form-side">
-          <div className="date-field">
-            <span className="date-field-label">Start Date</span>
-            <DatePicker
-              value={startDate}
-              onChange={setStartDate}
-              ariaLabel="Start date"
-            />
+          <div className="task-form-dates-row">
+            <div className="date-field">
+              <span className="date-field-label">Start Date</span>
+              <DatePicker
+                value={startDate}
+                onChange={setStartDate}
+                ariaLabel="Start date"
+              />
+            </div>
+
+            <label className="date-field">
+              <span className="date-field-label">Time</span>
+              <input
+                type="time"
+                className="input time-input"
+                value={reminderTime}
+                onChange={(event) => setReminderTime(event.target.value)}
+                aria-label="Reminder time"
+              />
+            </label>
           </div>
 
           <CategoryPills
             label="Category"
-            options={CATEGORIES}
+            options={categories}
             value={category}
             onChange={setCategory}
             ariaLabel="Task category"
@@ -86,6 +117,19 @@ export default function TaskForm({ selectedDate, onAddTask }) {
               {PRIORITIES.map((item) => (
                 <option key={item} value={item}>
                   {item} Priority
+                </option>
+              ))}
+            </select>
+
+            <select
+              className="select"
+              value={recurrence}
+              onChange={(event) => setRecurrence(event.target.value)}
+              aria-label="Task repeat"
+            >
+              {RECURRENCE_OPTIONS.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
                 </option>
               ))}
             </select>
